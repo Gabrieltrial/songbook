@@ -47,6 +47,37 @@ EDIT_KEY=la-meva-clau node server.js
 
 Si la pàgina és pública a internet, posa-hi sempre `EDIT_KEY`. Qui no tingui la contrasenya podrà veure les llistes, però no canviar-les.
 
+## Instal·lar-lo en una Raspberry Pi
+
+Connecta't a la Raspberry (per exemple `ssh usuari@192.168.1.131`) i executa:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Gabrieltrial/songbook/main/deploy/install-raspberry.sh | bash
+```
+
+L'script:
+- instal·la Node.js i git si falten;
+- baixa el cançoner a `~/songbook`;
+- et demana la **contrasenya d'edició** i la desa a `/etc/songbook.env`;
+- el deixa com a servei que s'engega sol en arrencar la Raspberry;
+- si tens Tailscale, et pregunta si el vols publicar a internet amb **Tailscale Funnel**;
+- en acabar, mostra les adreces: la de casa, la dels teus aparells amb Tailscale i la pública.
+
+Per **actualitzar** a la darrera versió, torna a executar la mateixa ordre. Altres ordres útils:
+
+| Per a què | Ordre |
+|---|---|
+| Veure el registre | `journalctl -u songbook -f` |
+| Reiniciar | `sudo systemctl restart songbook` |
+| Canviar la contrasenya | `sudo nano /etc/songbook.env` i després reiniciar |
+| Treure'l d'internet | `sudo tailscale funnel --bg 3000 off` |
+
+Les cançons són a `~/songbook/data/songbook.json`. Fes-ne còpia de tant en tant, o fes servir *Export → Backup file*.
+
+## Mode lectura
+
+Amb contrasenya (`EDIT_KEY`), qui obre la pàgina la veu en **mode lectura**: pot consultar llistes i cançons, transportar el to només a la seva pantalla, fer servir el desplaçament automàtic, la pantalla completa i exportar a PDF, però no veu cap botó per buscar, afegir, editar ni esborrar. Per editar, clica **"Enter password to edit"** al menú lateral i escriu la contrasenya. L'aparell la recorda fins que cliques **"Stop editing on this device"**.
+
 ## Fer-lo accessible des d'internet
 
 La cerca automàtica i les llistes compartides necessiten el servidor en marxa. Amb **GitHub Pages sol no n'hi ha prou**: allà només funcionaria la carpeta `public/`, amb les dades guardades al navegador de cadascú i sense cerca automàtica.

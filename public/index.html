@@ -227,6 +227,7 @@ details summary{list-style-position:inside}
         </div>
       </div>
       <div class="status" id="status"><span class="dot"></span><span>Connecting…</span></div>
+      <button class="ghost" id="editLogin" hidden style="padding:2px 0;font-size:13px;color:var(--accent);justify-content:flex-start"></button>
     </div>
   </aside>
   <main id="main"></main>
@@ -247,7 +248,7 @@ details summary{list-style-position:inside}
     <p class="hint" id="exHint" style="margin:0"></p>
     <div class="row" style="justify-content:flex-end"><button value="cancel">Cancel</button><button type="button" class="primary" id="exGo">Export</button></div>
     <hr style="border:none;border-top:1px solid var(--line);width:100%;margin:2px 0">
-    <div class="stack" style="gap:6px">
+    <div class="stack" style="gap:6px" id="importBox">
       <span class="label">Import a backup</span>
       <p class="hint" style="margin:0">Adds the lists and songs from a backup file. Songs that already exist are replaced only if the backup has a newer version.</p>
       <div class="row"><input type="file" id="imFile" accept=".json,application/json" style="max-width:100%"></div>
@@ -295,7 +296,7 @@ const store={
   }
 };
 function writeError(e){
-  if(e&&e.status===401){state.needKey=true;render();toast("Enter the edit password, then try again.")}
+  if(e&&e.status===401){state.readOnly=true;state.needKey=true;render();toast("Enter the edit password, then try again.")}
   else toast("That change was not saved: "+((e&&e.message)||"connection problem")+". Try again.");
 }
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
@@ -304,7 +305,7 @@ async function initStore(){
   if(!API){store.mode="local";store.loadLocal();setStatus(false);store.emit();return}
   try{
     const d=await api("GET","state");
-    store.fill(d);store.mode="shared";state.keyRequired=!!d.keyRequired;setStatus(true);store.emit();
+    store.fill(d);store.mode="shared";state.keyRequired=!!d.keyRequired;state.readOnly=state.keyRequired&&!editKey();setStatus(true);store.emit();
     const es=new EventSource("api/events");
     es.onopen=()=>setStatus(true);
     es.onerror=()=>setStatus(false,"Reconnecting to the server…");
@@ -397,6 +398,8 @@ function renderSide(){
   document.querySelectorAll("[data-not]").forEach(b=>b.classList.toggle("on",b.dataset.not===state.notation));
   document.querySelectorAll("[data-cs]").forEach(b=>{const on=!!state.csym[b.dataset.cs];b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on))});
   $("#newListBtn").hidden=state.readOnly;
+  $("#goFind").hidden=state.readOnly;
+  const lg=$("#editLogin");lg.hidden=!state.keyRequired;lg.textContent=state.readOnly?"Enter password to edit":"Stop editing on this device";
 }
 
 /* ---------------- views ---------------- */
@@ -404,7 +407,7 @@ function render(){
   renderSide();
   const v=state.view;
   let banner=store.mode==="local"?`<div class="banner">No songbook server found, so changes are kept in this browser only. Start the server (<code>node server.js</code>) to share lists and search automatically.</div>`:"";
-  if(state.needKey)banner+=`<form class="banner row" id="keyForm"><label for="keyInput">This songbook needs the edit password to make changes.</label><input id="keyInput" type="password" autocomplete="current-password" style="max-width:220px"><button class="primary">Save password</button></form>`;
+  if(state.needKey)banner+=`<form class="banner row" id="keyForm"><label for="keyInput">Enter the edit password to search, add and change songs.</label><input id="keyInput" type="password" autocomplete="current-password" style="max-width:220px"><button class="primary">Save password</button></form>`;
   setTimeout(wireKeyForm,0);
   if(v.type==="find")return renderFind(banner);
   if(v.type==="library")return renderLibrary(banner);
@@ -416,18 +419,30 @@ function render(){
 
 function wireKeyForm(){
   const f=document.getElementById("keyForm");if(!f||f.dataset.wired)return;f.dataset.wired="1";
-  f.onsubmit=e=>{e.preventDefault();try{localStorage.setItem("songbook-key",document.getElementById("keyInput").value)}catch(_){}state.needKey=false;render();toast("Password saved. Try the change again.")};
+  f.onsubmit=async e=>{
+    e.preventDefault();
+    try{localStorage.setItem("songbook-key",document.getElementById("keyInput").value)}catch(_){}
+    // an empty search answers 400 when the password is right and 401 when it is wrong
+    try{await api("GET","search?q=")}catch(err){
+      if(err.status===401){try{localStorage.removeItem("songbook-key")}catch(_){}toast("That password is not right.");return}
+    }
+    state.needKey=false;state.readOnly=false;render();toast("You can edit on this device now.");
+  };
 }
+$("#editLogin").onclick=()=>{
+  if(state.readOnly){state.needKey=true;render();setTimeout(()=>{const i=document.getElementById("keyInput");if(i)i.focus()},50)}
+  else{try{localStorage.removeItem("songbook-key")}catch(_){}state.readOnly=true;state.needKey=false;render();toast("This device is in read-only mode now.")}
+};
 function renderHome(banner){
   const lists=[...store.lists.entries()].sort((a,b)=>(b[1].updatedAt||0)-(a[1].updatedAt||0));
   main.innerHTML=`<div class="page">${banner}
     <div class="stack"><h1>Your shared songbook</h1><p class="meta" style="margin:0;max-width:62ch">Keep set lists with lyrics and chords, transpose any song in semitones, and edit together. Everyone who opens this songbook sees the same lists and songs.</p></div>
-    <div class="row"><button class="primary" id="hFind">Find a song</button>${state.readOnly?"":'<button id="hNew">New list</button><button id="hBlank">Write a song from scratch</button>'}</div>
+    <div class="row">${state.readOnly?"":'<button class="primary" id="hFind">Find a song</button>'}${state.readOnly?"":'<button id="hNew">New list</button><button id="hBlank">Write a song from scratch</button>'}</div>
     <div class="stack"><span class="label">Lists</span>
     ${lists.length?`<div class="grid2">${lists.map(([id,l])=>`<button class="card" data-open="${id}" style="text-align:left;display:flex;flex-direction:column;gap:4px;align-items:flex-start"><h3>${esc(l.name||"Untitled list")}</h3><span class="hint">${(l.items||[]).length} song${(l.items||[]).length===1?"":"s"}</span></button>`).join("")}</div>`:
     `<div class="empty">No lists yet. Create a list, then use <b>Find a song</b> to add songs with lyrics and chords.</div>`}</div>
   </div>`;
-  $("#hFind").onclick=()=>go("#find");
+  if($("#hFind"))$("#hFind").onclick=()=>go("#find");
   if($("#hNew"))$("#hNew").onclick=()=>{showNewList()};
   if($("#hBlank"))$("#hBlank").onclick=newBlankSong;
   main.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>go("#list-"+b.dataset.open));
@@ -646,7 +661,7 @@ window.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.body.classLi
 const looked=new Set();
 async function lookupInfo(id){
   const s=store.songs.get(id);
-  if(!s||!serverOK()||looked.has(id)||(s.duration&&s.link))return;
+  if(!s||!serverOK()||state.readOnly||looked.has(id)||(s.duration&&s.link))return;
   looked.add(id);
   try{
     const d=await api("GET","info?title="+encodeURIComponent(s.title||"")+"&artist="+encodeURIComponent(s.artist||""));
@@ -794,6 +809,7 @@ const SITES=[
   {name:"Google",note:"Chords and lyrics",url:q=>"https://www.google.com/search?q="+q+"+chords+lyrics"}
 ];
 function renderFind(banner){
+  if(state.readOnly){go("#");return}
   const f=state.find;
   const q=f.q.trim();const enc=encodeURIComponent(q).replace(/%20/g,"+");
   const lists=[...store.lists.entries()].sort((a,b)=>(a[1].name||"").localeCompare(b[1].name||""));
@@ -872,6 +888,7 @@ function openExport(){
   const lists=[...store.lists.entries()].sort((a,b)=>(a[1].name||"").localeCompare(b[1].name||""));
   document.getElementById("exLists").innerHTML=lists.length?lists.map(([id,l])=>`<label><input type="checkbox" value="${id}" checked> ${esc(l.name||"Untitled list")} <span class="hint">(${(l.items||[]).length})</span></label>`).join(""):'<span class="hint">There are no lists yet.</span>';
   exHint();
+  document.getElementById("importBox").hidden=state.readOnly;
   const d=document.getElementById("exportDlg");
   if(d.showModal)d.showModal();else d.setAttribute("open","");
 }
