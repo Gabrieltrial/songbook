@@ -20,6 +20,13 @@ if [ "$(id -u)" -eq 0 ]; then
   exit 1
 fi
 
+# Make sure this machine's own name resolves, so sudo does not warn "unable to resolve host"
+HN=$(hostname)
+if ! getent hosts "$HN" >/dev/null 2>&1; then
+  echo "Adding $HN to /etc/hosts"
+  echo "127.0.1.1 $HN" | sudo tee -a /etc/hosts >/dev/null 2>&1 || true
+fi
+
 node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
 
 say "Installing git and Node.js"
